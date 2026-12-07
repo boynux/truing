@@ -543,6 +543,29 @@
 
 	<section class="mt-10">
 		<h2 class="text-lg font-semibold">Strava</h2>
+		{#if !keyUnlocked}
+			<div class="mt-4 rounded-card border border-border bg-surface-elevated p-4">
+				<p class="text-sm text-fg-muted">
+					Enter your passphrase to unlock your Strava credentials. You will need this passphrase
+					each time you open Truing in a new tab.
+				</p>
+				<div class="mt-3 flex gap-2">
+					<input
+						type="password"
+						bind:value={passphrase}
+						placeholder="Passphrase"
+						class="flex-1 rounded-button border border-border bg-surface px-3 py-2 text-sm"
+					/>
+					<button
+						type="button"
+						onclick={handleUnlock}
+						class="rounded-button bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
+					>
+						Unlock
+					</button>
+				</div>
+			</div>
+		{/if}
 		{#if stravaConnected}
 			<div class="mt-3 rounded-card border border-border bg-surface-elevated p-4">
 				<p class="text-sm">
@@ -617,29 +640,6 @@
 					<li>Save, then click Connect</li>
 				</ol>
 			</details>
-			{#if !keyUnlocked}
-				<div class="mt-4 rounded-card border border-border bg-surface-elevated p-4">
-					<p class="text-sm text-fg-muted">
-						Enter a passphrase to encrypt your Strava credentials. You will need this passphrase
-						each time you open Truing in a new tab.
-					</p>
-					<div class="mt-3 flex gap-2">
-						<input
-							type="password"
-							bind:value={passphrase}
-							placeholder="Passphrase"
-							class="flex-1 rounded-button border border-border bg-surface px-3 py-2 text-sm"
-						/>
-						<button
-							type="button"
-							onclick={handleUnlock}
-							class="rounded-button bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
-						>
-							Unlock
-						</button>
-					</div>
-				</div>
-			{/if}
 
 			<div class="mt-4 space-y-4">
 				<div>
