@@ -1,0 +1,12 @@
+name = "truing"
+main = ".svelte-kit/cloudflare/_worker.js"
+compatibility_date = "2025-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = ".svelte-kit/cloudflare"
+binding = "ASSETS"
+
+[[routes]]
+pattern = "truing.boynux.com"
+custom_domain = true
