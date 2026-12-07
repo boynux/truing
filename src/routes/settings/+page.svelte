@@ -12,7 +12,7 @@
 		type Pack,
 		type PackComponent
 	} from '$lib/packs';
-	import { fetchStravaGear, syncStrava, type StravaGear } from '$lib/strava';
+	import { clearStravaRides, fetchStravaGear, syncStrava, type StravaGear } from '$lib/strava';
 	import { setShortcutMode, getShortcutMode, type ShortcutMode } from '$lib/shortcuts';
 	import {
 		setUnitPreference,
@@ -344,6 +344,17 @@
 		} finally {
 			resyncing = false;
 		}
+	}
+
+	async function handleClearStravaRides() {
+		if (
+			!confirm(
+				'Remove all Strava-synced rides? Manual and GPX/FIT rides will stay. You can resync cycling rides afterward.'
+			)
+		)
+			return;
+		const deleted = await clearStravaRides();
+		toast.info(`Removed ${deleted} Strava ride${deleted === 1 ? '' : 's'}.`);
 	}
 
 	async function saveManualGearIds() {
@@ -828,6 +839,13 @@
 				class="rounded-button border border-border px-5 py-2 font-medium disabled:opacity-50"
 			>
 				{importing ? 'Importing…' : 'Merge (keep existing)'}
+			</button>
+			<button
+				type="button"
+				onclick={handleClearStravaRides}
+				class="rounded-button bg-danger px-5 py-2 font-medium text-accent-fg"
+			>
+				Clear Strava rides
 			</button>
 		</div>
 	</section>

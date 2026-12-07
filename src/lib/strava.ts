@@ -192,3 +192,9 @@ export async function syncStrava(options?: { full?: boolean }): Promise<SyncResu
 
 	return { imported, skipped, total: activities.length };
 }
+
+export async function clearStravaRides(): Promise<number> {
+	const deleted = await db.rides.where('source').equals('strava').delete();
+	await db.strava_auth.update(1, { last_sync_at: null, last_sync_error: null });
+	return deleted;
+}
