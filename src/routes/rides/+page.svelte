@@ -241,9 +241,21 @@
 		<div class="mt-12 flex flex-col items-center text-center">
 			<p class="text-fg-muted">No rides yet.</p>
 			<div class="mt-6 flex flex-col gap-3">
+				{#if stravaConnected}
+					<button
+						type="button"
+						onclick={handleStravaSync}
+						disabled={syncing}
+						class="rounded-button bg-accent px-5 py-3 font-medium text-accent-fg disabled:opacity-50"
+					>
+						{syncing ? 'Syncing…' : 'Sync Strava'}
+					</button>
+				{/if}
 				<a
 					href={resolve('/rides/new')}
-					class="rounded-button bg-accent px-5 py-3 font-medium text-accent-fg"
+					class="rounded-button {stravaConnected
+						? 'border border-border'
+						: 'bg-accent text-accent-fg'} px-5 py-3 font-medium"
 				>
 					Add a ride
 				</a>
