@@ -315,10 +315,11 @@
 
 	let stravaGear = $state<StravaGear[]>([]);
 	let gearLoading = $state(false);
-	let gearMapping = $state<Record<string, number | ''>>({});
+	let gearFetched = $state(false);
 	let resyncing = $state(false);
-	let manualGearIds = $state<Record<number, string>>({});
-	let savingManualGear = $state(false);
+	let reassigning = $state(false);
+	let bikeGearIds = $state<Record<number, string>>({});
+	let savingGearMapping = $state(false);
 
 	const allBikes = liveQuery(() => db.bikes.filter((b) => !b.archived_at).toArray());
 
@@ -330,7 +331,14 @@
 					next[bike.id] = bike.strava_gear_id ?? '';
 				}
 			}
-			manualGearIds = next;
+			bikeGearIds = next;
+		}
+	});
+
+	$effect(() => {
+		if (keyUnlocked && stravaConnected && !gearFetched && !gearLoading) {
+			gearFetched = true;
+			loadStravaGear();
 		}
 	});
 
@@ -346,6 +354,20 @@
 		}
 	}
 
+	async function handleReassignBikes() {
+		reassigning = true;
+		try {
+			const result = await syncStrava({ full: true, reassign: true });
+			toast.success(
+				`Resynced bikes: ${result.updated} updated, ${result.imported} new, ${result.skipped} unchanged.`
+			);
+		} catch (err) {
+			toast.error(`Resync failed. ${err instanceof Error ? err.message : String(err)}`);
+		} finally {
+			reassigning = false;
+		}
+	}
+
 	async function handleClearStravaRides() {
 		if (
 			!confirm(
@@ -357,14 +379,14 @@
 		toast.info(`Removed ${deleted} Strava ride${deleted === 1 ? '' : 's'}.`);
 	}
 
-	async function saveManualGearIds() {
+	async function saveGearMapping() {
 		if (!$allBikes) return;
-		savingManualGear = true;
+		savingGearMapping = true;
 		try {
 			const now = new Date().toISOString();
 			for (const bike of $allBikes) {
 				if (bike.id === undefined) continue;
-				const nextId = manualGearIds[bike.id]?.trim() || null;
+				const nextId = bikeGearIds[bike.id]?.trim() || null;
 				if ((bike.strava_gear_id ?? null) !== nextId) {
 					await db.bikes.update(bike.id, {
 						strava_gear_id: nextId,
@@ -372,9 +394,9 @@
 					});
 				}
 			}
-			toast.success('Strava gear IDs saved.');
+			toast.success('Gear mapping saved.');
 		} finally {
-			savingManualGear = false;
+			savingGearMapping = false;
 		}
 	}
 
@@ -382,35 +404,11 @@
 		gearLoading = true;
 		try {
 			stravaGear = await fetchStravaGear();
-			const bikes = (await db.bikes.toArray()).filter((b) => !b.archived_at);
-			gearMapping = {};
-			for (const gear of stravaGear) {
-				const linked = bikes.find((b) => b.strava_gear_id === gear.id);
-				gearMapping[gear.id] = linked?.id ?? '';
-			}
 		} catch (err) {
 			toast.error(`Failed to load gear. ${err instanceof Error ? err.message : String(err)}`);
 		} finally {
 			gearLoading = false;
 		}
-	}
-
-	async function saveGearMapping() {
-		const bikes = await db.bikes.toArray();
-		const now = new Date().toISOString();
-		for (const bike of bikes) {
-			if (bike.id === undefined) continue;
-			const linkedGearId = Object.entries(gearMapping).find(
-				([, bikeId]) => bikeId === bike.id
-			)?.[0];
-			if (bike.strava_gear_id !== (linkedGearId ?? null)) {
-				await db.bikes.update(bike.id, {
-					strava_gear_id: linkedGearId ?? null,
-					updated_at: now
-				});
-			}
-		}
-		toast.success('Gear mapping saved.');
 	}
 
 	const stravaConnected = $derived(
@@ -638,7 +636,7 @@
 						disabled={gearLoading}
 						class="rounded-button border border-border px-4 py-1.5 text-sm font-medium disabled:opacity-50"
 					>
-						{gearLoading ? 'Loading…' : 'Link bikes to Strava gear'}
+						{gearLoading ? 'Loading…' : 'Refresh Strava gear'}
 					</button>
 					<button
 						type="button"
@@ -654,73 +652,56 @@
 				</div>
 			</div>
 
-			{#if stravaGear.length > 0 && $allBikes}
-				<div class="mt-4 space-y-3">
-					<p class="text-sm text-fg-muted">
-						Match each Strava bike to a Truing bike so rides get assigned correctly.
-					</p>
-					{#each stravaGear as gear (gear.id)}
-						<div class="rounded-card border border-border bg-surface-elevated px-4 py-3">
-							<p class="text-sm font-medium">
-								{gear.name} <span class="font-mono text-xs text-fg-muted">({gear.id})</span>
-							</p>
-							<p class="text-xs text-fg-muted">
-								{formatDistanceInt(gear.distance)} on Strava
-							</p>
-							<select
-								bind:value={gearMapping[gear.id]}
-								class="mt-2 w-full rounded-button border border-border bg-surface px-3 py-1.5 text-sm"
-							>
-								<option value="">Not linked</option>
-								{#each $allBikes as bike (bike.id)}
-									<option value={bike.id}>{bike.name}</option>
-								{/each}
-							</select>
-						</div>
-					{/each}
-					<button
-						type="button"
-						onclick={saveGearMapping}
-						class="rounded-button bg-accent px-5 py-2 font-medium text-accent-fg"
-					>
-						Save mapping
-					</button>
-				</div>
-			{/if}
-
 			{#if $allBikes && $allBikes.length > 0}
 				<div class="mt-4 rounded-card border border-border bg-surface-elevated p-4">
-					<h3 class="text-sm font-semibold">Manual Strava gear IDs</h3>
+					<h3 class="text-sm font-semibold">Bike to Strava gear mapping</h3>
 					<p class="mt-1 text-xs text-fg-muted">
-						Assign a Strava gear ID (e.g. <span class="font-mono">b123456</span> from your Strava
-						bike URL) to each bike.
+						Select the Strava bike for each Truing bike, save, then resync bike assignments.
 					</p>
 					<div class="mt-3 space-y-3">
 						{#each $allBikes as bike (bike.id)}
 							{#if bike.id !== undefined}
-								<div class="flex items-center gap-3">
-									<label for="gear-id-{bike.id}" class="w-1/3 truncate text-sm font-medium">
+								<div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+									<label for="gear-id-{bike.id}" class="sm:w-1/3 truncate text-sm font-medium">
 										{bike.name}
 									</label>
-									<input
+									<select
 										id="gear-id-{bike.id}"
-										type="text"
-										bind:value={manualGearIds[bike.id]}
-										placeholder="e.g. b123456"
-										class="flex-1 rounded-button border border-border bg-surface px-3 py-1.5 font-mono text-sm"
-									/>
+										bind:value={bikeGearIds[bike.id]}
+										class="flex-1 rounded-button border border-border bg-surface px-3 py-1.5 text-sm"
+									>
+										<option value="">Not linked</option>
+										{#each stravaGear as gear (gear.id)}
+											<option value={gear.id}>
+												{gear.name} ({gear.id} · {formatDistanceInt(gear.distance)})
+											</option>
+										{/each}
+										{#if bikeGearIds[bike.id] && !stravaGear.some((g) => g.id === bikeGearIds[bike.id])}
+											<option value={bikeGearIds[bike.id]}>{bikeGearIds[bike.id]} (saved)</option>
+										{/if}
+									</select>
 								</div>
 							{/if}
 						{/each}
 					</div>
-					<button
-						type="button"
-						onclick={saveManualGearIds}
-						disabled={savingManualGear}
-						class="mt-3 rounded-button border border-border px-4 py-1.5 text-sm font-medium disabled:opacity-50"
-					>
-						{savingManualGear ? 'Saving…' : 'Save gear IDs'}
-					</button>
+					<div class="mt-4 flex flex-wrap gap-3">
+						<button
+							type="button"
+							onclick={saveGearMapping}
+							disabled={savingGearMapping}
+							class="rounded-button bg-accent px-4 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50"
+						>
+							{savingGearMapping ? 'Saving…' : 'Save mapping'}
+						</button>
+						<button
+							type="button"
+							onclick={handleReassignBikes}
+							disabled={reassigning}
+							class="rounded-button border border-border px-4 py-1.5 text-sm font-medium disabled:opacity-50"
+						>
+							{reassigning ? 'Resyncing…' : 'Resync bikes on rides'}
+						</button>
+					</div>
 				</div>
 			{/if}
 		{:else}

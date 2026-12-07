@@ -112,16 +112,21 @@ async function fetchActivities(token: string, after?: number): Promise<StravaAct
 
 export type SyncResult = {
 	imported: number;
+	updated: number;
 	skipped: number;
 	total: number;
 };
 
-export async function syncStrava(options?: { full?: boolean }): Promise<SyncResult> {
+export async function syncStrava(options?: {
+	full?: boolean;
+	reassign?: boolean;
+}): Promise<SyncResult> {
 	const token = await getAccessToken();
 	if (!token) throw new Error('Not connected to Strava. Set up credentials in Settings.');
 
 	const auth = await db.strava_auth.get(1);
-	const after = options?.full ? undefined : (auth?.last_sync_at ?? undefined);
+	const after =
+		options?.full || options?.reassign ? undefined : (auth?.last_sync_at ?? undefined);
 
 	const activities = await fetchActivities(token, after);
 
@@ -135,6 +140,7 @@ export async function syncStrava(options?: { full?: boolean }): Promise<SyncResu
 	const fallbackBike = bikes.find((b) => !b.archived_at);
 
 	let imported = 0;
+	let updated = 0;
 	let skipped = 0;
 
 	for (const activity of activities) {
@@ -144,16 +150,24 @@ export async function syncStrava(options?: { full?: boolean }): Promise<SyncResu
 			continue;
 		}
 
-		const externalId = String(activity.id);
-		const existing = await db.rides.where({ external_id: externalId }).first();
-		if (existing) {
+		const bike = activity.gear_id ? bikeByGearId[activity.gear_id] : fallbackBike;
+		if (!bike || bike.id === undefined) {
 			skipped++;
 			continue;
 		}
 
-		const bike = activity.gear_id ? bikeByGearId[activity.gear_id] : fallbackBike;
-		if (!bike || bike.id === undefined) {
-			skipped++;
+		const externalId = String(activity.id);
+		const existing = await db.rides.where({ external_id: externalId }).first();
+		if (existing) {
+			if (options?.reassign && existing.id !== undefined && existing.bike_id !== bike.id) {
+				await db.rides.update(existing.id, {
+					bike_id: bike.id,
+					updated_at: new Date().toISOString()
+				});
+				updated++;
+			} else {
+				skipped++;
+			}
 			continue;
 		}
 
@@ -190,7 +204,7 @@ export async function syncStrava(options?: { full?: boolean }): Promise<SyncResu
 		});
 	}
 
-	return { imported, skipped, total: activities.length };
+	return { imported, updated, skipped, total: activities.length };
 }
 
 export async function clearStravaRides(): Promise<number> {
