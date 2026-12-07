@@ -12,7 +12,7 @@
 		type Pack,
 		type PackComponent
 	} from '$lib/packs';
-	import { fetchStravaGear, type StravaGear } from '$lib/strava';
+	import { fetchStravaGear, syncStrava, type StravaGear } from '$lib/strava';
 	import { setShortcutMode, getShortcutMode, type ShortcutMode } from '$lib/shortcuts';
 	import {
 		setUnitPreference,
@@ -316,8 +316,56 @@
 	let stravaGear = $state<StravaGear[]>([]);
 	let gearLoading = $state(false);
 	let gearMapping = $state<Record<string, number | ''>>({});
+	let resyncing = $state(false);
+	let manualGearIds = $state<Record<number, string>>({});
+	let savingManualGear = $state(false);
 
 	const allBikes = liveQuery(() => db.bikes.filter((b) => !b.archived_at).toArray());
+
+	$effect(() => {
+		if ($allBikes) {
+			const next: Record<number, string> = {};
+			for (const bike of $allBikes) {
+				if (bike.id !== undefined) {
+					next[bike.id] = bike.strava_gear_id ?? '';
+				}
+			}
+			manualGearIds = next;
+		}
+	});
+
+	async function handleResyncAll() {
+		resyncing = true;
+		try {
+			const result = await syncStrava({ full: true });
+			toast.success(`Full Strava sync done. ${result.imported} new rides, ${result.skipped} skipped.`);
+		} catch (err) {
+			toast.error(`Sync failed. ${err instanceof Error ? err.message : String(err)}`);
+		} finally {
+			resyncing = false;
+		}
+	}
+
+	async function saveManualGearIds() {
+		if (!$allBikes) return;
+		savingManualGear = true;
+		try {
+			const now = new Date().toISOString();
+			for (const bike of $allBikes) {
+				if (bike.id === undefined) continue;
+				const nextId = manualGearIds[bike.id]?.trim() || null;
+				if ((bike.strava_gear_id ?? null) !== nextId) {
+					await db.bikes.update(bike.id, {
+						strava_gear_id: nextId,
+						updated_at: now
+					});
+				}
+			}
+			toast.success('Strava gear IDs saved.');
+		} finally {
+			savingManualGear = false;
+		}
+	}
 
 	async function loadStravaGear() {
 		gearLoading = true;
@@ -581,6 +629,14 @@
 					>
 						{gearLoading ? 'Loading…' : 'Link bikes to Strava gear'}
 					</button>
+					<button
+						type="button"
+						onclick={handleResyncAll}
+						disabled={resyncing}
+						class="rounded-button border border-border px-4 py-1.5 text-sm font-medium disabled:opacity-50"
+					>
+						{resyncing ? 'Syncing…' : 'Resync all rides'}
+					</button>
 					<button type="button" onclick={handleStravaDisconnect} class="text-sm text-danger">
 						Disconnect
 					</button>
@@ -594,7 +650,9 @@
 					</p>
 					{#each stravaGear as gear (gear.id)}
 						<div class="rounded-card border border-border bg-surface-elevated px-4 py-3">
-							<p class="text-sm font-medium">{gear.name}</p>
+							<p class="text-sm font-medium">
+								{gear.name} <span class="font-mono text-xs text-fg-muted">({gear.id})</span>
+							</p>
 							<p class="text-xs text-fg-muted">
 								{formatDistanceInt(gear.distance)} on Strava
 							</p>
@@ -615,6 +673,42 @@
 						class="rounded-button bg-accent px-5 py-2 font-medium text-accent-fg"
 					>
 						Save mapping
+					</button>
+				</div>
+			{/if}
+
+			{#if $allBikes && $allBikes.length > 0}
+				<div class="mt-4 rounded-card border border-border bg-surface-elevated p-4">
+					<h3 class="text-sm font-semibold">Manual Strava gear IDs</h3>
+					<p class="mt-1 text-xs text-fg-muted">
+						Assign a Strava gear ID (e.g. <span class="font-mono">b123456</span> from your Strava
+						bike URL) to each bike.
+					</p>
+					<div class="mt-3 space-y-3">
+						{#each $allBikes as bike (bike.id)}
+							{#if bike.id !== undefined}
+								<div class="flex items-center gap-3">
+									<label for="gear-id-{bike.id}" class="w-1/3 truncate text-sm font-medium">
+										{bike.name}
+									</label>
+									<input
+										id="gear-id-{bike.id}"
+										type="text"
+										bind:value={manualGearIds[bike.id]}
+										placeholder="e.g. b123456"
+										class="flex-1 rounded-button border border-border bg-surface px-3 py-1.5 font-mono text-sm"
+									/>
+								</div>
+							{/if}
+						{/each}
+					</div>
+					<button
+						type="button"
+						onclick={saveManualGearIds}
+						disabled={savingManualGear}
+						class="mt-3 rounded-button border border-border px-4 py-1.5 text-sm font-medium disabled:opacity-50"
+					>
+						{savingManualGear ? 'Saving…' : 'Save gear IDs'}
 					</button>
 				</div>
 			{/if}

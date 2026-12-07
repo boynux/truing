@@ -63,6 +63,7 @@ type StravaActivity = {
 	id: number;
 	name: string;
 	type: string;
+	sport_type?: string;
 	start_date: string;
 	distance: number;
 	moving_time: number;
@@ -70,6 +71,17 @@ type StravaActivity = {
 	total_elevation_gain: number;
 	gear_id: string | null;
 };
+
+const CYCLING_TYPES = new Set([
+	'Ride',
+	'VirtualRide',
+	'EBikeRide',
+	'EMountainBikeRide',
+	'GravelRide',
+	'MountainBikeRide',
+	'Handcycle',
+	'Velomobile'
+]);
 
 async function fetchActivities(token: string, after?: number): Promise<StravaActivity[]> {
 	const all: StravaActivity[] = [];
@@ -104,12 +116,12 @@ export type SyncResult = {
 	total: number;
 };
 
-export async function syncStrava(): Promise<SyncResult> {
+export async function syncStrava(options?: { full?: boolean }): Promise<SyncResult> {
 	const token = await getAccessToken();
 	if (!token) throw new Error('Not connected to Strava. Set up credentials in Settings.');
 
 	const auth = await db.strava_auth.get(1);
-	const after = auth?.last_sync_at ?? undefined;
+	const after = options?.full ? undefined : (auth?.last_sync_at ?? undefined);
 
 	const activities = await fetchActivities(token, after);
 
@@ -126,6 +138,12 @@ export async function syncStrava(): Promise<SyncResult> {
 	let skipped = 0;
 
 	for (const activity of activities) {
+		const activityType = activity.sport_type || activity.type;
+		if (!CYCLING_TYPES.has(activityType)) {
+			skipped++;
+			continue;
+		}
+
 		const externalId = String(activity.id);
 		const existing = await db.rides.where({ external_id: externalId }).first();
 		if (existing) {
