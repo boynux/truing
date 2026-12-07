@@ -3,10 +3,20 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { db } from '$lib/db';
-	import { encryptField, decryptField, hasSessionKey } from '$lib/crypto';
+	import {
+		clearSessionKey,
+		decryptField,
+		encryptField,
+		hasSessionKey,
+		unlockWithPassphrase
+	} from '$lib/crypto';
 
 	let status = $state('Connecting to Strava…');
 	let failed = $state(false);
+	let needsUnlock = $state(false);
+	let passphrase = $state('');
+	let unlocking = $state(false);
+	let unlockError = $state('');
 
 	async function exchangeToken() {
 		const code = page.url.searchParams.get('code');
@@ -23,14 +33,26 @@
 			return;
 		}
 
+		if (!hasSessionKey()) {
+			needsUnlock = true;
+			status = 'Enter your passphrase to finish connecting to Strava.';
+			return;
+		}
+
+		let clientSecret: string;
 		try {
-			if (!hasSessionKey()) {
-				status =
-					'Encryption key not loaded. Open Settings and enter your passphrase, then try connecting again.';
-				failed = true;
-				return;
-			}
-			const clientSecret = await decryptField(auth.client_secret);
+			clientSecret = await decryptField(auth.client_secret);
+		} catch {
+			clearSessionKey();
+			needsUnlock = true;
+			unlockError = 'Incorrect passphrase. Please try again.';
+			status = 'Enter your passphrase to finish connecting to Strava.';
+			return;
+		}
+
+		try {
+			needsUnlock = false;
+			status = 'Connecting to Strava…';
 			const body = new URLSearchParams({
 				client_id: auth.client_id,
 				client_secret: clientSecret,
@@ -74,6 +96,22 @@
 		}
 	}
 
+	async function handleUnlock(e: SubmitEvent) {
+		e.preventDefault();
+		if (!passphrase || unlocking) return;
+		unlocking = true;
+		unlockError = '';
+		try {
+			await unlockWithPassphrase(passphrase);
+			passphrase = '';
+			await exchangeToken();
+		} catch (err) {
+			unlockError = `Unlock failed. ${err instanceof Error ? err.message : String(err)}`;
+		} finally {
+			unlocking = false;
+		}
+	}
+
 	exchangeToken();
 </script>
 
@@ -85,7 +123,33 @@
 	class="mx-auto flex min-h-[60dvh] max-w-md flex-col items-center justify-center px-6 text-center"
 >
 	<p class="text-lg font-semibold">{status}</p>
-	{#if failed}
+	{#if needsUnlock}
+		<form
+			onsubmit={handleUnlock}
+			class="mt-6 w-full rounded-card border border-border bg-surface-elevated p-4 text-left"
+		>
+			<div class="flex gap-2">
+				<input
+					type="password"
+					bind:value={passphrase}
+					placeholder="Passphrase"
+					disabled={unlocking}
+					class="flex-1 rounded-button border border-border bg-surface px-3 py-2 text-sm"
+				/>
+				<button
+					type="submit"
+					disabled={unlocking || !passphrase}
+					class="rounded-button bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+				>
+					{unlocking ? 'Unlocking…' : 'Unlock'}
+				</button>
+			</div>
+			{#if unlockError}
+				<p class="mt-2 text-sm text-danger" aria-live="polite">{unlockError}</p>
+			{/if}
+		</form>
+		<a href={resolve('/settings')} class="mt-4 text-sm text-fg-muted">Back to Settings</a>
+	{:else if failed}
 		<a href={resolve('/settings')} class="mt-6 text-accent">Back to Settings</a>
 	{/if}
 </main>
