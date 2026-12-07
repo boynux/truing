@@ -467,7 +467,7 @@
 			client_id: $stravaAuth.client_id,
 			redirect_uri: `${window.location.origin}/strava-callback`,
 			response_type: 'code',
-			scope: 'activity:read_all',
+			scope: 'activity:read_all,profile:read_all',
 			approval_prompt: 'auto'
 		});
 		window.location.href = `https://www.strava.com/oauth/authorize?${params}`;
@@ -658,6 +658,12 @@
 					<p class="mt-1 text-xs text-fg-muted">
 						Select the Strava bike for each Truing bike, save, then resync bike assignments.
 					</p>
+					{#if gearFetched && !gearLoading && stravaGear.length === 0}
+						<p class="mt-2 text-xs text-warning">
+							No Strava bikes returned. If you connected earlier, Disconnect and reconnect Strava to
+							grant profile access for your gear list.
+						</p>
+					{/if}
 					<div class="mt-3 space-y-3">
 						{#each $allBikes as bike (bike.id)}
 							{#if bike.id !== undefined}
